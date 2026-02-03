@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>シューティングゲーム</title>
+<style>
+  body {
+    margin: 0;
+    background: black;
+    overflow: hidden;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    margin: auto;
+    background: #111;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game" width="400" height="600"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// ===== 状態 =====
+let gameOver = false;
+let score = 0;
+
+// ===== プレイヤー =====
+const player = {
+  x: 180,
+  y: 520,
+  w: 40,
+  h: 40,
+  life: 3
+};
+
+// ===== 弾 =====
+let bullets = [];
+let enemyBullets = [];
+
+// ===== 敵 =====
+let enemies = [];
+let killCount = 0;
+
+// ===== ボス =====
+let boss = null;
+
+// ===== 連射制限 =====
+let canShoot = true;
+const shootInterval = 300;
+
+// ===== 操作 =====
+let targetX = player.x;
+
+// ===== リスタート =====
+function resetGame() {
+  gameOver = false;
+  score = 0;
+  killCount = 0;
+  bullets = [];
+  enemyBullets = [];
+  enemies = [];
+  boss = null;
+  player.life = 3;
+  player.x = 180;
+}
+
+// ===== 操作 =====
+canvas.addEventListener("touchmove", e => {
+  targetX = e.touches[0].clientX - canvas.offsetLeft;
+});
+
+document.addEventListener("mousemove", e => {
+  targetX = e.clientX - canvas.offsetLeft;
+});
+
+document.addEventListener("click", () => {
+  if (gameOver) resetGame();
+  else shoot();
+});
+
+// ===== 自機弾 =====
+function shoot() {
+  if (gameOver || !canShoot) return;
+
+  bullets.push({
+    x: player.x + player.w / 2,
+    y: player.y
+  });
+
+  canShoot = false;
+  setTimeout(() => canShoot = true, shootInterval);
+}
+
+// ===== 敵生成 =====
+function spawnEnemy() {
+  if (gameOver || boss) return;
+
+  enemies.push({
+    x: Math.random() * 360,
+    y: -40,
+    w: 40,
+    h: 40,
+    speed: 2,
+    cool: 80
+  });
+}
+
+// ===== 更新 =====
+function update() {
+  if (gameOver) return;
+
+  // プレイヤー移動（はみ出し防止）
+  player.x += (targetX - player.x - player.w / 2) * 0.2;
+  player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+
+  // 自機弾
+  bullets.forEach(b => b.y -= 8);
+  bullets = bullets.filter(b => b.y > 0);
+
+  // 敵
+  enemies.forEach(e => {
+    e.y += e.speed;
+    e.cool--;
+    if (e.cool <= 0) {
+      enemyBullets.push({
+        x: e.x + e.w / 2,
+        y: e.y + e.h
+      });
+      e.cool = 100;
+    }
+  });
+  enemies = enemies.filter(e => e.y < canvas.height);
+
+  // 敵弾
+  enemyBullets.forEach(b => b.y += 5);
+  enemyBullets = enemyBullets.filter(b => b.y < canvas.height);
+
+  // 敵撃破
+  enemies.forEach((e, ei) => {
+    bullets.forEach((b, bi) => {
+      if (
+        b.x > e.x &&
+        b.x < e.x + e.w &&
+        b.y > e.y &&
+        b.y < e.y + e.h
+      ) {
+        enemies.splice(ei, 1);
+        bullets.splice(bi, 1);
+        score += 100;   // ★ スコア加算
+        killCount++;
+      }
+    });
+  });
+
+  // 被弾
+  enemyBullets.forEach((b, i) => {
+    if (
+      b.x > player.x &&
+      b.x < player.x + player.w &&
+      b.y > player.y &&
+      b.y < player.y + player.h
+    ) {
+      enemyBullets.splice(i, 1);
+      player.life--;
+      if (player.life <= 0) gameOver = true;
+    }
+  });
+
+  // ===== ボス出現 =====
+  if (killCount >= 20 && boss === null) {
+    boss = {
+      x: 80,
+      y: 40,
+      w: 240,
+      h: 80,
+      hp: 40,
+      dir: 1,
+      cool: 40
+    };
+  }
+
+  // ボス行動
+  if (boss) {
+    boss.x += 3 * boss.dir;
+    if (boss.x <= 0 || boss.x + boss.w >= canvas.width) boss.dir *= -1;
+
+    boss.cool--;
+    if (boss.cool <= 0) {
+      enemyBullets.push({
+        x: boss.x + boss.w / 2,
+        y: boss.y + boss.h
+      });
+      boss.cool = 30;
+    }
+
+    bullets.forEach((b, bi) => {
+      if (
+        b.x > boss.x &&
+        b.x < boss.x + boss.w &&
+        b.y > boss.y &&
+        b.y < boss.y + boss.h
+      ) {
+        bullets.splice(bi, 1);
+        boss.hp--;
+        score += 50; // ★ ボス命中でも加点
+
+        if (boss.hp <= 0) {
+          boss = null;
+          score += 1000; // ★ ボス撃破ボーナス
+          killCount = 0;
+        }
+      }
+    });
+  }
+}
+
+// ===== 描画 =====
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // プレイヤー
+  ctx.fillStyle = "cyan";
+  ctx.fillRect(player.x, player.y, player.w, player.h);
+
+  // 自機弾
+  ctx.fillStyle = "yellow";
+  bullets.forEach(b => ctx.fillRect(b.x - 2, b.y, 4, 10));
+
+  // 敵
+  ctx.fillStyle = "red";
+  enemies.forEach(e => ctx.fillRect(e.x, e.y, e.w, e.h));
+
+  // 敵弾
+  ctx.fillStyle = "orange";
+  enemyBullets.forEach(b => ctx.fillRect(b.x - 3, b.y, 6, 12));
+
+  // ボス
+  if (boss) {
+    ctx.fillStyle = "purple";
+    ctx.fillRect(boss.x, boss.y, boss.w, boss.h);
+
+    ctx.fillStyle = "white";
+    ctx.fillRect(50, 20, 300, 10);
+    ctx.fillStyle = "lime";
+    ctx.fillRect(50, 20, 300 * (boss.hp / 40), 10);
+  }
+
+  // UI
+  ctx.fillStyle = "white";
+  ctx.fillText("SCORE: " + score, 10, 20);
+  ctx.fillText("LIFE: " + player.life, 10, 40);
+  ctx.fillText("KILL: " + killCount, 10, 60);
+
+  if (gameOver) {
+    ctx.font = "26px sans-serif";
+    ctx.fillText("GAME OVER", 100, 280);
+    ctx.font = "16px sans-serif";
+    ctx.fillText("クリック / タップでリスタート", 90, 320);
+  }
+}
+
+// ===== ループ =====
+setInterval(() => {
+  update();
+  draw();
+}, 16);
+
+setInterval(spawnEnemy, 1000);
+</script>
+
+</body>
+</html>
