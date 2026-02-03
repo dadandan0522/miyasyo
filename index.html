@@ -6,14 +6,14 @@
 <style>
   body {
     margin: 0;
-    background: black;
+    background: radial-gradient(#000, #020);
     overflow: hidden;
     touch-action: none;
   }
   canvas {
     display: block;
     margin: auto;
-    background: #111;
+    background: linear-gradient(#000, #111);
   }
 </style>
 </head>
@@ -28,15 +28,10 @@ const ctx = canvas.getContext("2d");
 // ===== 状態 =====
 let gameOver = false;
 let score = 0;
+let bossPhase = 1;
 
 // ===== プレイヤー =====
-const player = {
-  x: 180,
-  y: 520,
-  w: 40,
-  h: 40,
-  life: 3
-};
+const player = { x: 180, y: 520, w: 40, h: 40, life: 3 };
 
 // ===== 弾 =====
 let bullets = [];
@@ -61,6 +56,7 @@ function resetGame() {
   gameOver = false;
   score = 0;
   killCount = 0;
+  bossPhase = 1;
   bullets = [];
   enemyBullets = [];
   enemies = [];
@@ -73,11 +69,9 @@ function resetGame() {
 canvas.addEventListener("touchmove", e => {
   targetX = e.touches[0].clientX - canvas.offsetLeft;
 });
-
 document.addEventListener("mousemove", e => {
   targetX = e.clientX - canvas.offsetLeft;
 });
-
 document.addEventListener("click", () => {
   if (gameOver) resetGame();
   else shoot();
@@ -86,12 +80,7 @@ document.addEventListener("click", () => {
 // ===== 自機弾 =====
 function shoot() {
   if (gameOver || !canShoot) return;
-
-  bullets.push({
-    x: player.x + player.w / 2,
-    y: player.y
-  });
-
+  bullets.push({ x: player.x + player.w / 2, y: player.y });
   canShoot = false;
   setTimeout(() => canShoot = true, shootInterval);
 }
@@ -99,22 +88,36 @@ function shoot() {
 // ===== 敵生成 =====
 function spawnEnemy() {
   if (gameOver || boss) return;
-
   enemies.push({
     x: Math.random() * 360,
     y: -40,
     w: 40,
     h: 40,
-    speed: 2,
-    cool: 80
+    speed: 2 + bossPhase * 0.3,
+    cool: 100
   });
+}
+
+// ===== ボス生成 =====
+function spawnBoss() {
+  boss = {
+    phase: bossPhase,
+    x: 80,
+    y: 40,
+    w: 240,
+    h: 80,
+    hp: 30 + bossPhase * 20,
+    maxHp: 30 + bossPhase * 20,
+    dir: 1,
+    cool: 40 - bossPhase * 5
+  };
 }
 
 // ===== 更新 =====
 function update() {
   if (gameOver) return;
 
-  // プレイヤー移動（はみ出し防止）
+  // プレイヤー移動
   player.x += (targetX - player.x - player.w / 2) * 0.2;
   player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
 
@@ -127,31 +130,23 @@ function update() {
     e.y += e.speed;
     e.cool--;
     if (e.cool <= 0) {
-      enemyBullets.push({
-        x: e.x + e.w / 2,
-        y: e.y + e.h
-      });
-      e.cool = 100;
+      enemyBullets.push({ x: e.x + e.w / 2, y: e.y + e.h, speed: 4 });
+      e.cool = 120;
     }
   });
   enemies = enemies.filter(e => e.y < canvas.height);
 
   // 敵弾
-  enemyBullets.forEach(b => b.y += 5);
+  enemyBullets.forEach(b => b.y += b.speed);
   enemyBullets = enemyBullets.filter(b => b.y < canvas.height);
 
   // 敵撃破
   enemies.forEach((e, ei) => {
     bullets.forEach((b, bi) => {
-      if (
-        b.x > e.x &&
-        b.x < e.x + e.w &&
-        b.y > e.y &&
-        b.y < e.y + e.h
-      ) {
+      if (b.x > e.x && b.x < e.x + e.w && b.y > e.y && b.y < e.y + e.h) {
         enemies.splice(ei, 1);
         bullets.splice(bi, 1);
-        score += 100;   // ★ スコア加算
+        score += 100;
         killCount++;
       }
     });
@@ -159,60 +154,43 @@ function update() {
 
   // 被弾
   enemyBullets.forEach((b, i) => {
-    if (
-      b.x > player.x &&
-      b.x < player.x + player.w &&
-      b.y > player.y &&
-      b.y < player.y + player.h
-    ) {
+    if (b.x > player.x && b.x < player.x + player.w && b.y > player.y && b.y < player.y + player.h) {
       enemyBullets.splice(i, 1);
       player.life--;
       if (player.life <= 0) gameOver = true;
     }
   });
 
-  // ===== ボス出現 =====
+  // ボス出現
   if (killCount >= 20 && boss === null) {
-    boss = {
-      x: 80,
-      y: 40,
-      w: 240,
-      h: 80,
-      hp: 40,
-      dir: 1,
-      cool: 40
-    };
+    spawnBoss();
   }
 
   // ボス行動
   if (boss) {
-    boss.x += 3 * boss.dir;
+    boss.x += (3 + boss.phase) * boss.dir;
     if (boss.x <= 0 || boss.x + boss.w >= canvas.width) boss.dir *= -1;
 
     boss.cool--;
     if (boss.cool <= 0) {
       enemyBullets.push({
         x: boss.x + boss.w / 2,
-        y: boss.y + boss.h
+        y: boss.y + boss.h,
+        speed: 5 + boss.phase
       });
-      boss.cool = 30;
+      boss.cool = 40 - boss.phase * 5;
     }
 
     bullets.forEach((b, bi) => {
-      if (
-        b.x > boss.x &&
-        b.x < boss.x + boss.w &&
-        b.y > boss.y &&
-        b.y < boss.y + boss.h
-      ) {
+      if (b.x > boss.x && b.x < boss.x + boss.w && b.y > boss.y && b.y < boss.y + boss.h) {
         bullets.splice(bi, 1);
         boss.hp--;
-        score += 50; // ★ ボス命中でも加点
-
+        score += 50;
         if (boss.hp <= 0) {
           boss = null;
-          score += 1000; // ★ ボス撃破ボーナス
+          bossPhase++;
           killCount = 0;
+          score += 1000;
         }
       }
     });
@@ -231,30 +209,39 @@ function draw() {
   ctx.fillStyle = "yellow";
   bullets.forEach(b => ctx.fillRect(b.x - 2, b.y, 4, 10));
 
-  // 敵
-  ctx.fillStyle = "red";
-  enemies.forEach(e => ctx.fillRect(e.x, e.y, e.w, e.h));
+  // 敵（CSS風グラデ）
+  enemies.forEach(e => {
+    const g = ctx.createLinearGradient(e.x, e.y, e.x, e.y + e.h);
+    g.addColorStop(0, "#ff5555");
+    g.addColorStop(1, "#880000");
+    ctx.fillStyle = g;
+    ctx.fillRect(e.x, e.y, e.w, e.h);
+  });
 
   // 敵弾
   ctx.fillStyle = "orange";
   enemyBullets.forEach(b => ctx.fillRect(b.x - 3, b.y, 6, 12));
 
-  // ボス
+  // ボス（形態で色変更）
   if (boss) {
-    ctx.fillStyle = "purple";
+    const bg = ctx.createLinearGradient(boss.x, boss.y, boss.x + boss.w, boss.y);
+    bg.addColorStop(0, boss.phase % 2 ? "#8000ff" : "#ff0080");
+    bg.addColorStop(1, "#ffffff");
+    ctx.fillStyle = bg;
     ctx.fillRect(boss.x, boss.y, boss.w, boss.h);
 
+    // HPバー
     ctx.fillStyle = "white";
     ctx.fillRect(50, 20, 300, 10);
     ctx.fillStyle = "lime";
-    ctx.fillRect(50, 20, 300 * (boss.hp / 40), 10);
+    ctx.fillRect(50, 20, 300 * (boss.hp / boss.maxHp), 10);
   }
 
   // UI
   ctx.fillStyle = "white";
   ctx.fillText("SCORE: " + score, 10, 20);
   ctx.fillText("LIFE: " + player.life, 10, 40);
-  ctx.fillText("KILL: " + killCount, 10, 60);
+  ctx.fillText("BOSS PHASE: " + bossPhase, 10, 60);
 
   if (gameOver) {
     ctx.font = "26px sans-serif";
